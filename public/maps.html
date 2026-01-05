@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>🌾 MechFarm - Machine Location Registry</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- Leaflet -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+
+<style>
+/* ===== SAME DESIGN – UNCHANGED ===== */
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+font-family:Arial,sans-serif;
+background:linear-gradient(135deg,#2d5016,#4a7c2a,#78b144);
+min-height:100vh;
+padding:20px;
+color:#2d5016
+}
+.container{max-width:1200px;margin:auto}
+.header{text-align:center;margin-bottom:30px;color:white}
+.logo{font-size:2.5em;font-weight:bold;background:linear-gradient(45deg,#f4d03f,#f39c12);-webkit-background-clip:text;color:transparent}
+.subtitle{opacity:.9}
+
+.form-section,.machines-section{
+background:rgba(255,255,255,.95);
+padding:30px;
+border-radius:20px;
+box-shadow:0 15px 35px rgba(0,0,0,.2);
+margin-bottom:30px;
+border:3px solid #78b144
+}
+.section-title{text-align:center;font-size:1.8em;margin-bottom:20px;position:relative}
+.section-title:after{
+content:"";
+width:80px;height:4px;
+background:linear-gradient(45deg,#78b144,#f4d03f);
+position:absolute;left:50%;bottom:-10px;
+transform:translateX(-50%);
+border-radius:2px
+}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.form-input{
+padding:15px;
+border:2px solid #ddd;
+border-radius:12px;
+font-size:16px
+}
+#map{
+grid-column:1/-1;
+height:450px;
+border:4px solid #78b144;
+border-radius:20px;
+margin-top:20px
+}
+.save-btn{
+grid-column:1/-1;
+margin-top:20px;
+padding:15px;
+font-size:1.1em;
+font-weight:bold;
+border:none;
+border-radius:12px;
+background:linear-gradient(45deg,#78b144,#4a7c2a);
+color:white;
+cursor:pointer
+}
+.machines-grid{
+display:grid;
+grid-template-columns:repeat(auto-fill,minmax(320px,1fr));
+gap:25px;
+margin-top:25px
+}
+.machine-card{
+background:#fff;
+padding:25px;
+border-radius:20px;
+box-shadow:0 10px 30px rgba(0,0,0,.1);
+border-left:6px solid #78b144;
+cursor:pointer
+}
+.machine-name{font-size:1.4em;font-weight:bold;margin-bottom:10px}
+.detail-item{margin:5px 0;color:#4a7c2a}
+.status{
+margin-top:10px;
+padding:8px;
+border-radius:20px;
+color:white;
+font-weight:bold;
+text-align:center
+}
+.notification{
+position:fixed;top:30px;right:30px;
+padding:15px 20px;
+border-radius:12px;
+color:white;font-weight:bold;
+transform:translateX(400px);
+transition:.4s;
+z-index:9999
+}
+.notification.show{transform:translateX(0)}
+.success{background:#4CAF50}
+.error{background:#e74c3c}
+
+@media(max-width:768px){
+.form-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<div class="header">
+<h1 class="logo">🌾 MechFarm</h1>
+<p class="subtitle">Open-Source Machine Registry (Hackathon Ready)</p>
+<button class="save-btn" onclick="toggleMode()">🔄 Switch Admin / Farmer</button>
+<button class="save-btn" onclick="showHeatmap()">🔥 Show Demand Heatmap</button>
+</div>
+
+<!-- FORM -->
+<div class="form-section">
+<h2 class="section-title">🚜 Register Machine</h2>
+
+<form id="machineForm">
+<div class="form-grid">
+<input class="form-input" id="machineName" placeholder="Machine Name" required>
+<input class="form-input" id="address" placeholder="Village / City" required>
+<input class="form-input" id="insurance" placeholder="Insurance No">
+<input class="form-input" id="fitness" type="date">
+</div>
+
+<div id="map"></div>
+
+<input type="hidden" id="lat">
+<input type="hidden" id="lng">
+
+<button class="save-btn">Save Machine</button>
+</form>
+</div>
+
+<!-- MACHINES -->
+<div class="machines-section">
+<h2 class="section-title">📋 Registered Machines</h2>
+<div id="machinesGrid" class="machines-grid"></div>
+</div>
+
+</div>
+
+<!-- Leaflet -->
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+/* ===== DATA ===== */
+let mode="farmer";
+let map,marker;
+let machines=[
+{id:1,name:"Mahindra Arjun 555",address:"Panvel",insurance:"MH1234",fitness:"2026-03-12",lat:18.9894,lng:73.1175,status:"Available",demand:8},
+{id:2,name:"Swaraj 744 FE",address:"Karjat",insurance:"KJ4432",fitness:"2025-12-20",lat:18.9104,lng:73.3233,status:"Busy",demand:6},
+{id:3,name:"John Deere 5050D",address:"Alibaug",insurance:"RG9821",fitness:"2026-06-01",lat:18.6414,lng:72.8722,status:"Available",demand:9}
+];
+
+/* ===== MAP ===== */
+map=L.map("map").setView([20.5937,78.9629],5);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png").addTo(map);
+
+map.on("click",e=>{
+if(marker)map.removeLayer(marker);
+marker=L.marker(e.latlng).addTo(map);
+lat.value=e.latlng.lat;
+lng.value=e.latlng.lng;
+notify("📍 Location selected","success");
+});
+
+/* ===== MODE ===== */
+function toggleMode(){
+mode=mode==="farmer"?"admin":"farmer";
+notify("Mode: "+mode.toUpperCase(),"success");
+render();
+}
+
+/* ===== RENDER ===== */
+function render(){
+machinesGrid.innerHTML=machines.map(m=>`
+<div class="machine-card" onclick="focus(${m.lat},${m.lng},'${m.name}')">
+<div class="machine-name">🚜 ${m.name}</div>
+<div class="detail-item">📍 ${m.address}</div>
+<div class="detail-item">🛡 ${m.insurance}</div>
+<div class="detail-item">🔥 Demand ${m.demand}/10</div>
+<div class="status" style="background:${m.status==="Available"?"#4CAF50":"#e74c3c"}">${m.status}</div>
+<button class="save-btn" onclick="event.stopPropagation();${mode==="admin"?"toggleStatus("+m.id+")":"book("+m.id+")"}">
+${mode==="admin"?"Toggle Availability":"Request Booking"}
+</button>
+</div>`).join("");
+}
+
+/* ===== ACTIONS ===== */
+function toggleStatus(id){
+let m=machines.find(x=>x.id===id);
+m.status=m.status==="Available"?"Busy":"Available";
+notify("Status Updated","success");
+render();
+}
+function book(id){
+let m=machines.find(x=>x.id===id);
+if(m.status!=="Available"){notify("Machine Busy","error");return;}
+notify("Booking request sent","success");
+}
+function focus(lat,lng,name){
+map.setView([lat,lng],15);
+if(marker)map.removeLayer(marker);
+marker=L.marker([lat,lng]).addTo(map).bindPopup(name).openPopup();
+}
+
+/* ===== HEATMAP ===== */
+function showHeatmap(){
+machines.forEach(m=>{
+L.circle([m.lat,m.lng],{
+radius:2000+m.demand*300,
+color:"red",
+fillOpacity:.3
+}).addTo(map);
+});
+notify("Demand heatmap generated","success");
+}
+
+/* ===== FORM ===== */
+machineForm.onsubmit=e=>{
+e.preventDefault();
+if(!lat.value||!lng.value){notify("Select location","error");return;}
+machines.unshift({
+id:Date.now(),
+name:machineName.value,
+address:address.value,
+insurance:insurance.value||"N/A",
+fitness:fitness.value||"N/A",
+lat:+lat.value,lng:+lng.value,
+status:"Available",
+demand:Math.floor(Math.random()*10)+1
+});
+machineForm.reset();
+if(marker)map.removeLayer(marker);
+map.setView([20.5937,78.9629],5);
+render();
+notify("Machine saved","success");
+};
+
+/* ===== NOTIFY ===== */
+function notify(msg,type){
+let n=document.createElement("div");
+n.className=`notification ${type} show`;
+n.innerText=msg;
+document.body.appendChild(n);
+setTimeout(()=>{n.classList.remove("show");setTimeout(()=>n.remove(),400)},3000);
+}
+
+/* INIT */
+render();
+</script>
+</body>
+</html>
